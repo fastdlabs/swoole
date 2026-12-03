@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace FastD\Swoole\Listener\Server;
 
+use FastD\Http\Exception\BadRequestException;
 use FastD\Http\Request\SwooleServerRequest;
 use FastD\Http\Response\Json;
 use FastD\Http\Response\SseResponse;
+use FastD\Http\Response\Text;
 use FastD\Swoole\Event\Server\RequestEvent;
 use FastD\Swoole\Event\SwooleEvent;
 use FastD\Swoole\Listener\SwooleEventListener;
@@ -45,6 +47,12 @@ abstract class RequestListener extends ServerEventListener
                 if (is_array($clientInfo) && ($clientInfo['server_port'] ?? null) == $this->port) {
                     $serverRequest = SwooleServerRequest::fromSwoole($request);
                     $this->sendResponse($response, $this->onRequest($serverRequest));
+                }
+            } catch (BadRequestException) {
+                if ($response instanceof Response) {
+                    $this->sendResponse($response, new Text(400, '', [
+                        'content-type' => 'text/plain; charset=UTF-8',
+                    ]));
                 }
             } catch (Throwable $e) {
                 if ($response instanceof Response) {

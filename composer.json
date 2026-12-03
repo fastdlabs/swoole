@@ -14,7 +14,7 @@
         "ext-posix": "*",
         "ext-sockets": "*",
         "ext-swoole": ">=6.0",
-        "fastd/http": "^8.1",
+        "fastd/http": "^8.3.2",
         "fastd/event": "^8.0"
     },
     "require-dev": {
