@@ -142,8 +142,7 @@ class Server
                 throw new RuntimeException('No listen port configured.');
             }
 
-            $listens = $this->listens;
-            $master = array_shift($listens);
+            [$master, $listens] = $this->selectMasterListener($this->listens);
 
             [$this->swoole, $events] = $this->createSwooleServer($master['protocol'], $master['host'], $master['port'], $master['mode'], $master['type']);
             $this->swoole->set($this->setting);
@@ -170,15 +169,53 @@ class Server
         return touch($this->pidFile);
     }
 
-    protected function createSwooleServer(string $protocol, string $host, int $port, int $mode, int $sockType): array
+    /**
+     * @param array<int, array<string, mixed>> $listens
+     * @return array{0: array<string, mixed>, 1: array<int, array<string, mixed>>}
+     */
+    protected function selectMasterListener(array $listens): array
+    {
+        $masterIndex = null;
+        foreach ($listens as $index => $listen) {
+            if (($listen['protocol'] ?? 'http') === 'ws') {
+                $masterIndex = $index;
+                break;
+            }
+        }
+
+        if ($masterIndex === null) {
+            return [array_shift($listens), $listens];
+        }
+
+        $master = $listens[$masterIndex];
+        array_splice($listens, $masterIndex, 1);
+
+        return [$master, $listens];
+    }
+
+    /**
+     * @return string[]
+     */
+    protected function eventsForProtocol(string $protocol): array
     {
         $events = ['start', 'beforeShutdown', 'shutdown', 'workerStart', 'workerStop', 'workerError', 'workerExit', 'pipeMessage', 'managerStart', 'managerStop', 'beforeReload', 'afterReload', 'task', 'finish'];
+
+        return match ($protocol) {
+            'http' => array_merge($events, ['request']),
+            'ws' => array_merge($events, ['open', 'message', 'request', 'close', 'disconnect']),
+            'udp' => array_merge($events, ['receive', 'packet']),
+            default => array_merge($events, ['connect', 'receive', 'close']),
+        };
+    }
+
+    protected function createSwooleServer(string $protocol, string $host, int $port, int $mode, int $sockType): array
+    {
         // 返回服务和回调
         return match ($protocol) {
-            'http' => [new \Swoole\Http\Server($host, $port, $mode, $sockType), array_merge($events, ['request'])],
-            'ws' => [new \Swoole\WebSocket\Server($host, $port, $mode, $sockType), array_merge($events, ['beforeHandshakeResponse', 'handShake', 'open', 'message', 'request', 'disconnect'])],
-            'udp' => [new \Swoole\Server($host, $port, $mode, $sockType), array_merge($events, ['receive', 'packet',])],
-            default => [new \Swoole\Server($host, $port, $mode, $sockType), array_merge($events, ['connect', 'receive', 'close'])],
+            'http' => [new \Swoole\Http\Server($host, $port, $mode, $sockType), $this->eventsForProtocol('http')],
+            'ws' => [new \Swoole\WebSocket\Server($host, $port, $mode, $sockType), $this->eventsForProtocol('ws')],
+            'udp' => [new \Swoole\Server($host, $port, $mode, $sockType), $this->eventsForProtocol('udp')],
+            default => [new \Swoole\Server($host, $port, $mode, $sockType), $this->eventsForProtocol('default')],
         };
     }
 
