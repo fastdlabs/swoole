@@ -157,59 +157,52 @@ $server->start();
 ### WebSocket 服务器
 
 ```php
-use FastD\Swoole\Server;
-use FastD\Swoole\Listener\SwooleEventListener;
+use FastD\Swoole\Event\Server\MessageEvent;
+use FastD\Swoole\Event\Server\ReceiveEvent;
 use FastD\Swoole\Event\SwooleEvent;
+use FastD\Swoole\Listener\SwooleEventListener;
+use FastD\Swoole\Server;
 
-// 创建 WebSocket 监听器
 class WsListener extends SwooleEventListener
 {
     public function listen(): iterable
     {
         return [
-            'open',
-            'message',
-            'close',
+            MessageEvent::class,
+            ReceiveEvent::class,
         ];
     }
-    
+
     public function process(object $event): void
     {
-        if ($event instanceof SwooleEvent) {
-            switch ($event->event) {
-                case 'open':
-                    [$server, $request] = $event->args;
-                    echo "WebSocket connected: {$request->fd}" . PHP_EOL;
-                    break;
-                    
-                case 'message':
-                    [$server, $frame] = $event->args;
-                    echo "WebSocket message from {$frame->fd}: {$frame->data}" . PHP_EOL;
-                    // 广播消息
-                    $server->push($frame->fd, "Server: {$frame->data}");
-                    break;
-                    
-                case 'close':
-                    [$server, $fd] = $event->args;
-                    echo "WebSocket disconnected: {$fd}" . PHP_EOL;
-                    break;
-            }
+        if (!$event instanceof SwooleEvent) {
+            return;
+        }
+
+        if ($event->event === 'open') {
+            [$server, $request] = $event->args;
+            $server->push($request->fd, 'welcome');
+        } elseif ($event->event === 'message') {
+            [$server, $frame] = $event->args;
+            $server->push($frame->fd, 'echo: ' . $frame->data);
+        } elseif ($event->event === 'close') {
+            [$server, $fd] = $event->args;
+            // clean up connection state
         }
     }
 }
 
-// 创建服务器实例
 $server = new Server([
     'worker_num' => 2,
     'pid_file' => '/tmp/ws_server.pid',
 ]);
 
-// 监听 WebSocket 端口
 $server->listen('0.0.0.0', 9529, new WsListener(), 'ws');
-
-// 启动服务器
 $server->start();
 ```
+
+WebSocket 默认使用 Swoole 内置握手，不再注册 `handShake` / `beforeHandshakeResponse` 回调。`open`、`message` 映射到 `MessageEvent`，`close` 映射到 `ReceiveEvent`。
+如果需要自定义握手，可继承 `FastD\Swoole\Server` 并重写 `createSwooleServer()` 添加自己的事件回调。
 
 ### 多端口支持
 
